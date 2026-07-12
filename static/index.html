@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Speech to Text Agent</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --border: #2a2f3d;
+      --text: #e8eaef;
+      --muted: #8b93a7;
+      --accent: #6c8cff;
+      --accent-hover: #5577ff;
+      --danger: #ff6b6b;
+      --success: #4ade80;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 48px 24px 64px;
+    }
+
+    header {
+      margin-bottom: 32px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.75rem;
+      font-weight: 600;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .card h2 {
+      margin: 0 0 16px;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    button, label.file-btn {
+      appearance: none;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 0.95rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+    }
+
+    button:disabled, label.file-btn.disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-danger {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: var(--border);
+      color: var(--text);
+    }
+
+    label.file-btn {
+      background: var(--border);
+      color: var(--text);
+      display: inline-block;
+    }
+
+    label.file-btn:hover:not(.disabled) {
+      background: #353b4d;
+    }
+
+    input[type="file"] { display: none; }
+
+    select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 0.95rem;
+    }
+
+    .status {
+      margin-top: 16px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      min-height: 1.4em;
+    }
+
+    .status.recording { color: var(--danger); }
+    .status.processing { color: var(--accent); }
+    .status.done { color: var(--success); }
+
+    .waveform {
+      margin-top: 16px;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+    .waveform.active { opacity: 1; }
+
+    .waveform span {
+      flex: 1;
+      max-width: 4px;
+      background: var(--accent);
+      border-radius: 2px;
+      height: 8px;
+      transition: height 0.08s;
+    }
+
+    .output {
+      min-height: 160px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 1.05rem;
+      line-height: 1.7;
+    }
+
+    .output.empty {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .meta {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .actions {
+      margin-top: 16px;
+      display: flex;
+      gap: 10px;
+    }
+
+    .segment-list {
+      margin-top: 20px;
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+    }
+
+    .segment {
+      display: grid;
+      grid-template-columns: 80px 1fr;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+
+    .segment:last-child { border-bottom: none; }
+
+    .segment time {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Speech to Text Agent</h1>
+      <p class="subtitle">Record from your microphone or upload an audio file. Transcription runs locally via Whisper.</p>
+    </header>
+
+    <section class="card">
+      <h2>Input</h2>
+      <div class="controls">
+        <button id="recordBtn" class="btn-primary" type="button">Start recording</button>
+        <label class="file-btn" for="fileInput">Upload audio</label>
+        <input id="fileInput" type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac" />
+        <select id="taskSelect" aria-label="Task">
+          <option value="transcribe">Transcribe</option>
+          <option value="translate">Translate to English</option>
+        </select>
+        <select id="languageSelect" aria-label="Language">
+          <option value="">Auto-detect language</option>
+          <option value="en">English</option>
+          <option value="es">Spanish</option>
+          <option value="fr">French</option>
+          <option value="de">German</option>
+          <option value="it">Italian</option>
+          <option value="pt">Portuguese</option>
+          <option value="zh">Chinese</option>
+          <option value="ja">Japanese</option>
+          <option value="ko">Korean</option>
+          <option value="ar">Arabic</option>
+          <option value="hi">Hindi</option>
+        </select>
+      </div>
+      <div id="waveform" class="waveform" aria-hidden="true"></div>
+      <p id="status" class="status">Ready</p>
+    </section>
+
+    <section class="card">
+      <h2>Transcription</h2>
+      <div id="output" class="output empty">Your transcription will appear here.</div>
+      <div id="meta" class="meta" hidden></div>
+      <div class="actions">
+        <button id="copyBtn" class="btn-secondary" type="button" disabled>Copy text</button>
+        <button id="downloadBtn" class="btn-secondary" type="button" disabled>Download .txt</button>
+      </div>
+      <div id="segments" class="segment-list" hidden></div>
+    </section>
+  </div>
+
+  <script>
+    const recordBtn = document.getElementById("recordBtn");
+    const fileInput = document.getElementById("fileInput");
+    const taskSelect = document.getElementById("taskSelect");
+    const languageSelect = document.getElementById("languageSelect");
+    const statusEl = document.getElementById("status");
+    const outputEl = document.getElementById("output");
+    const metaEl = document.getElementById("meta");
+    const segmentsEl = document.getElementById("segments");
+    const copyBtn = document.getElementById("copyBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const waveformEl = document.getElementById("waveform");
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+    let analyser = null;
+    let animationId = null;
+    let lastTranscript = "";
+
+    const bars = Array.from({ length: 32 }, () => {
+      const bar = document.createElement("span");
+      waveformEl.appendChild(bar);
+      return bar;
+    });
+
+    function setStatus(text, type = "") {
+      statusEl.textContent = text;
+      statusEl.className = "status" + (type ? " " + type : "");
+    }
+
+    function setOutput(text) {
+      lastTranscript = text;
+      outputEl.textContent = text || "No speech detected.";
+      outputEl.classList.toggle("empty", !text);
+      copyBtn.disabled = !text;
+      downloadBtn.disabled = !text;
+    }
+
+    function formatTime(seconds) {
+      const m = Math.floor(seconds / 60);
+      const s = Math.floor(seconds % 60).toString().padStart(2, "0");
+      return `${m}:${s}`;
+    }
+
+    function renderResult(data) {
+      setOutput(data.text);
+      metaEl.hidden = false;
+      metaEl.innerHTML = `
+        <span>Language: ${data.language || "unknown"}</span>
+        <span>Duration: ${data.duration_seconds}s</span>
+        <span>Segments: ${data.segments.length}</span>
+      `;
+
+      if (data.segments.length) {
+        segmentsEl.hidden = false;
+        segmentsEl.innerHTML = data.segments.map((seg) => `
+          <div class="segment">
+            <time>${formatTime(seg.start)} – ${formatTime(seg.end)}</time>
+            <div>${seg.text}</div>
+          </div>
+        `).join("");
+      } else {
+        segmentsEl.hidden = true;
+      }
+    }
+
+    async function transcribeBlob(blob, filename) {
+      setStatus("Transcribing...", "processing");
+      recordBtn.disabled = true;
+      fileInput.disabled = true;
+
+      const form = new FormData();
+      form.append("file", blob, filename);
+      form.append("task", taskSelect.value);
+      if (languageSelect.value) {
+        form.append("language", languageSelect.value);
+      }
+
+      try {
+        const response = await fetch("/api/transcribe", {
+          method: "POST",
+          body: form,
+        });
+
+        if (!response.ok) {
+          const err = await response.json().catch(() => ({}));
+          throw new Error(err.detail || `Request failed (${response.status})`);
+        }
+
+        const data = await response.json();
+        renderResult(data);
+        setStatus("Done", "done");
+      } catch (error) {
+        setOutput("");
+        setStatus(`Error: ${error.message}`, "");
+        metaEl.hidden = true;
+        segmentsEl.hidden = true;
+      } finally {
+        recordBtn.disabled = false;
+        fileInput.disabled = false;
+      }
+    }
+
+    function startVisualizer(stream) {
+      const audioCtx = new AudioContext();
+      const source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 64;
+      source.connect(analyser);
+      waveformEl.classList.add("active");
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      function draw() {
+        analyser.getByteFrequencyData(data);
+        bars.forEach((bar, i) => {
+          const value = data[i] || 0;
+          bar.style.height = `${8 + (value / 255) * 40}px`;
+        });
+        animationId = requestAnimationFrame(draw);
+      }
+      draw();
+    }
+
+    function stopVisualizer() {
+      if (animationId) cancelAnimationFrame(animationId);
+      animationId = null;
+      waveformEl.classList.remove("active");
+      bars.forEach((bar) => { bar.style.height = "8px"; });
+    }
+
+    async function startRecording() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunks.push(e.data);
+        };
+        mediaRecorder.onstop = async () => {
+          stopVisualizer();
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(audioChunks, { type: "audio/webm" });
+          await transcribeBlob(blob, "recording.webm");
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        recordBtn.textContent = "Stop recording";
+        recordBtn.className = "btn-danger";
+        setStatus("Recording...", "recording");
+        startVisualizer(stream);
+      } catch (error) {
+        setStatus(`Microphone access denied: ${error.message}`);
+      }
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+      isRecording = false;
+      recordBtn.textContent = "Start recording";
+      recordBtn.className = "btn-primary";
+    }
+
+    recordBtn.addEventListener("click", () => {
+      if (isRecording) stopRecording();
+      else startRecording();
+    });
+
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      await transcribeBlob(file, file.name);
+      fileInput.value = "";
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      if (!lastTranscript) return;
+      await navigator.clipboard.writeText(lastTranscript);
+      setStatus("Copied to clipboard", "done");
+    });
+
+    downloadBtn.addEventListener("click", () => {
+      if (!lastTranscript) return;
+      const blob = new Blob([lastTranscript], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "transcription.txt";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
