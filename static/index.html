@@ -388,7 +388,14 @@
         setStatus("Done", "done");
       } catch (error) {
         setOutput("");
-        setStatus(`Error: ${error.message}`, "");
+        const message = error.message || "Transcription failed";
+        setStatus(`Error: ${message}`, "");
+        if (message.includes("quota") || message.includes("Browser live")) {
+          if (SpeechRecognition) {
+            modeSelect.value = "browser";
+            setStatus(`${message} — switched to Browser live mode.`, "");
+          }
+        }
         metaEl.hidden = true;
         segmentsEl.hidden = true;
       } finally {

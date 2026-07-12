@@ -19,6 +19,41 @@ MODEL_SIZE = os.environ.get("WHISPER_MODEL", "base")
 agent: SpeechToTextAgent | None = None
 
 
+def _friendly_transcription_error(exc: Exception) -> str:
+    try:
+        from openai import APIStatusError
+    except ImportError:
+        return f"Transcription failed: {exc}"
+
+    if isinstance(exc, APIStatusError):
+        if exc.status_code == 429:
+            body = exc.body if isinstance(exc.body, dict) else {}
+            code = body.get("error", {}).get("code") if body else None
+            if code == "insufficient_quota":
+                return (
+                    "OpenAI quota exceeded. Add billing/credits at platform.openai.com/settings/billing, "
+                    "or switch to Browser live mode in the dropdown (free, works in Chrome/Edge)."
+                )
+            return "OpenAI rate limit reached. Wait a moment and try again."
+        if exc.status_code == 401:
+            return "Invalid OpenAI API key. Check OPENAI_API_KEY in Vercel environment variables."
+    return f"Transcription failed: {exc}"
+
+
+def _transcription_error_status(exc: Exception) -> int:
+    try:
+        from openai import APIStatusError
+    except ImportError:
+        return 500
+
+    if isinstance(exc, APIStatusError):
+        if exc.status_code == 429:
+            return 429
+        if exc.status_code == 401:
+            return 401
+    return 500
+
+
 def get_agent() -> SpeechToTextAgent:
     global agent
     if agent is None:
@@ -96,7 +131,9 @@ async def transcribe_audio(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Transcription failed: {exc}") from exc
+        detail = _friendly_transcription_error(exc)
+        status_code = _transcription_error_status(exc)
+        raise HTTPException(status_code=status_code, detail=detail) from exc
 
     return TranscriptionResponse(
         text=result.text,
