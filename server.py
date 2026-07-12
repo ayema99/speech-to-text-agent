@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from transcribe import SUPPORTED_EXTENSIONS, SpeechToTextAgent
+from transcribe import SUPPORTED_EXTENSIONS, SpeechToTextAgent, is_serverless, resolve_backend
 
 STATIC_DIR = Path(__file__).parent / "static"
 MODEL_SIZE = os.environ.get("WHISPER_MODEL", "base")
@@ -19,17 +19,23 @@ MODEL_SIZE = os.environ.get("WHISPER_MODEL", "base")
 agent: SpeechToTextAgent | None = None
 
 
+def get_agent() -> SpeechToTextAgent:
+    global agent
+    if agent is None:
+        agent = SpeechToTextAgent(model_size=MODEL_SIZE)
+    return agent
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global agent
-    agent = SpeechToTextAgent(model_size=MODEL_SIZE)
     yield
+    global agent
     agent = None
 
 
 app = FastAPI(
     title="Speech-to-Text Agent",
-    description="Convert speech to text using local Whisper models.",
+    description="Convert speech to text using local Whisper or OpenAI API.",
     lifespan=lifespan,
 )
 
@@ -39,6 +45,7 @@ class TranscriptionResponse(BaseModel):
     language: str | None
     duration_seconds: float
     segments: list[dict]
+    backend: str
 
 
 @app.get("/")
@@ -48,7 +55,14 @@ async def index():
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model": MODEL_SIZE}
+    backend = resolve_backend()
+    return {
+        "status": "ok",
+        "model": MODEL_SIZE,
+        "backend": backend,
+        "serverless": is_serverless(),
+        "openai_configured": bool(os.environ.get("OPENAI_API_KEY")),
+    }
 
 
 @app.post("/api/transcribe", response_model=TranscriptionResponse)
@@ -57,9 +71,6 @@ async def transcribe_audio(
     language: str | None = Form(default=None),
     task: str = Form(default="transcribe"),
 ):
-    if agent is None:
-        raise HTTPException(status_code=503, detail="Transcription agent not ready")
-
     filename = file.filename or "audio.webm"
     suffix = Path(filename).suffix.lower()
     if suffix not in SUPPORTED_EXTENSIONS:
@@ -76,12 +87,14 @@ async def transcribe_audio(
         raise HTTPException(status_code=400, detail="Empty audio file")
 
     try:
-        result = agent.transcribe_bytes(
+        result = get_agent().transcribe_bytes(
             data,
             filename=filename,
             language=language or None,
             task=task,
         )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Transcription failed: {exc}") from exc
 
@@ -90,6 +103,7 @@ async def transcribe_audio(
         language=result.language,
         duration_seconds=result.duration_seconds,
         segments=result.segments,
+        backend=result.backend,
     )
 
 

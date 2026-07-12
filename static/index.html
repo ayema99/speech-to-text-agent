@@ -216,7 +216,8 @@
   <div class="container">
     <header>
       <h1>Speech to Text Agent</h1>
-      <p class="subtitle">Record from your microphone or upload an audio file. Transcription runs locally via Whisper.</p>
+      <p class="subtitle">Record from your microphone or upload an audio file.</p>
+      <p id="backendInfo" class="subtitle"></p>
     </header>
 
     <section class="card">
@@ -225,6 +226,10 @@
         <button id="recordBtn" class="btn-primary" type="button">Start recording</button>
         <label class="file-btn" for="fileInput">Upload audio</label>
         <input id="fileInput" type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac" />
+        <select id="modeSelect" aria-label="Transcription mode">
+          <option value="server">Server transcription</option>
+          <option value="browser">Browser live (Chrome/Edge)</option>
+        </select>
         <select id="taskSelect" aria-label="Task">
           <option value="transcribe">Transcribe</option>
           <option value="translate">Translate to English</option>
@@ -263,8 +268,10 @@
   <script>
     const recordBtn = document.getElementById("recordBtn");
     const fileInput = document.getElementById("fileInput");
+    const modeSelect = document.getElementById("modeSelect");
     const taskSelect = document.getElementById("taskSelect");
     const languageSelect = document.getElementById("languageSelect");
+    const backendInfo = document.getElementById("backendInfo");
     const statusEl = document.getElementById("status");
     const outputEl = document.getElementById("output");
     const metaEl = document.getElementById("meta");
@@ -279,6 +286,31 @@
     let analyser = null;
     let animationId = null;
     let lastTranscript = "";
+    let speechRecognition = null;
+    let browserTranscriptParts = [];
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    async function loadBackendInfo() {
+      try {
+        const response = await fetch("/health");
+        if (!response.ok) return;
+        const data = await response.json();
+        if (data.serverless && !data.openai_configured) {
+          backendInfo.textContent =
+            "Deployed on serverless: set OPENAI_API_KEY in Vercel, or use Browser live mode.";
+          if (SpeechRecognition) modeSelect.value = "browser";
+        } else if (data.backend === "openai") {
+          backendInfo.textContent = "Server backend: OpenAI Whisper API.";
+        } else {
+          backendInfo.textContent = "Server backend: local faster-whisper.";
+        }
+      } catch (_) {
+        backendInfo.textContent = "Server unavailable — browser mode may still work.";
+      }
+    }
+
+    loadBackendInfo();
 
     const bars = Array.from({ length: 32 }, () => {
       const bar = document.createElement("span");
@@ -309,6 +341,7 @@
       setOutput(data.text);
       metaEl.hidden = false;
       metaEl.innerHTML = `
+        <span>Backend: ${data.backend || "unknown"}</span>
         <span>Language: ${data.language || "unknown"}</span>
         <span>Duration: ${data.duration_seconds}s</span>
         <span>Segments: ${data.segments.length}</span>
@@ -392,7 +425,79 @@
       bars.forEach((bar) => { bar.style.height = "8px"; });
     }
 
+    async function startBrowserRecording() {
+      if (!SpeechRecognition) {
+        setStatus("Browser speech recognition is not supported in this browser.");
+        return;
+      }
+
+      browserTranscriptParts = [];
+      speechRecognition = new SpeechRecognition();
+      speechRecognition.continuous = true;
+      speechRecognition.interimResults = true;
+      if (languageSelect.value) {
+        speechRecognition.lang = languageSelect.value;
+      }
+
+      speechRecognition.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const text = event.results[i][0].transcript.trim();
+          if (!text) continue;
+          if (event.results[i].isFinal) {
+            browserTranscriptParts.push(text);
+          } else {
+            interim = text;
+          }
+        }
+        const combined = [...browserTranscriptParts, interim].filter(Boolean).join(" ");
+        setOutput(combined);
+      };
+
+      speechRecognition.onerror = (event) => {
+        setStatus(`Browser recognition error: ${event.error}`);
+      };
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        speechRecognition.start();
+        isRecording = true;
+        recordBtn.textContent = "Stop recording";
+        recordBtn.className = "btn-danger";
+        setStatus("Listening in browser...", "recording");
+        startVisualizer(stream);
+        speechRecognition._micStream = stream;
+      } catch (error) {
+        setStatus(`Microphone access denied: ${error.message}`);
+      }
+    }
+
+    function stopBrowserRecording() {
+      if (speechRecognition) {
+        speechRecognition.stop();
+        if (speechRecognition._micStream) {
+          speechRecognition._micStream.getTracks().forEach((t) => t.stop());
+        }
+        speechRecognition = null;
+      }
+      stopVisualizer();
+      const text = browserTranscriptParts.join(" ").trim();
+      setOutput(text);
+      metaEl.hidden = false;
+      metaEl.innerHTML = `<span>Backend: browser-speech-api</span>`;
+      segmentsEl.hidden = true;
+      setStatus(text ? "Done" : "No speech detected", text ? "done" : "");
+      isRecording = false;
+      recordBtn.textContent = "Start recording";
+      recordBtn.className = "btn-primary";
+    }
+
     async function startRecording() {
+      if (modeSelect.value === "browser") {
+        await startBrowserRecording();
+        return;
+      }
+
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
@@ -418,6 +523,11 @@
     }
 
     function stopRecording() {
+      if (modeSelect.value === "browser") {
+        stopBrowserRecording();
+        return;
+      }
+
       if (mediaRecorder && mediaRecorder.state !== "inactive") {
         mediaRecorder.stop();
       }
@@ -434,8 +544,21 @@
     fileInput.addEventListener("change", async () => {
       const file = fileInput.files[0];
       if (!file) return;
+      if (modeSelect.value === "browser") {
+        setStatus("File upload requires Server transcription mode.", "");
+        fileInput.value = "";
+        return;
+      }
       await transcribeBlob(file, file.name);
       fileInput.value = "";
+    });
+
+    modeSelect.addEventListener("change", () => {
+      if (modeSelect.value === "browser") {
+        taskSelect.disabled = true;
+      } else {
+        taskSelect.disabled = false;
+      }
     });
 
     copyBtn.addEventListener("click", async () => {

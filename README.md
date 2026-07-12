@@ -19,9 +19,9 @@ Convert speech to text locally using [OpenAI Whisper](https://github.com/openai/
 ## Quick start
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/speech-to-text-agent.git
+git clone https://github.com/ayema99/speech-to-text-agent.git
 cd speech-to-text-agent
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-local.txt
 python run.py
 ```
 
@@ -45,6 +45,32 @@ python cli.py foreign.mp3 --task translate
 | `--task` | `transcribe` (default) or `translate` (to English) |
 | `--json` | Output full JSON with segments |
 | `-o`, `--output` | Write result to a file |
+
+## Deploy on Vercel
+
+**Vercel cannot run local Whisper** (read-only filesystem, size/time limits). Use the **OpenAI Whisper API** instead:
+
+1. Push this repo to GitHub
+2. Import the project in [Vercel](https://vercel.com)
+3. Add environment variable: `OPENAI_API_KEY` = your [OpenAI API key](https://platform.openai.com/api-keys)
+4. Redeploy
+
+The app auto-detects Vercel and uses the OpenAI backend. Temp files are written to `/tmp`.
+
+**Without an API key**, switch to **Browser live** mode in the UI (Chrome/Edge) for microphone transcription with no server.
+
+| Environment variable | Purpose |
+|---------------------|---------|
+| `OPENAI_API_KEY` | Required on Vercel for server transcription |
+| `WHISPER_MODEL` | Local backend only (`base`, `small`, etc.) |
+| `TRANSCRIBE_BACKEND` | Force `openai` or `local` |
+
+## Local vs Vercel dependencies
+
+| File | Use case |
+|------|----------|
+| `requirements.txt` | Vercel / serverless (FastAPI + OpenAI API) |
+| `requirements-local.txt` | Local dev with offline faster-whisper |
 
 ## Configuration
 
