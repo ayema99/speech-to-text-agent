@@ -94,7 +94,7 @@ class SpeechToTextAgent:
         if not api_key:
             raise RuntimeError(
                 "OPENAI_API_KEY is required on Vercel/serverless. "
-                "Add it in Vercel → Project → Settings → Environment Variables, then redeploy."
+                #"Add it in Vercel → Project → Settings → Environment Variables, then redeploy."
             )
         return api_key
 
