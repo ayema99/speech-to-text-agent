@@ -3,186 +3,344 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Speech to Text Agent</title>
+  <title>Speech to Text</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0f1117;
-      --surface: #1a1d27;
-      --border: #2a2f3d;
-      --text: #e8eaef;
-      --muted: #8b93a7;
-      --accent: #6c8cff;
-      --accent-hover: #5577ff;
-      --danger: #ff6b6b;
-      --success: #4ade80;
-      --radius: 12px;
+      --bg: #0c0e12;
+      --bg-elevated: #12151c;
+      --surface: rgba(22, 26, 34, 0.72);
+      --surface-solid: #161a22;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #eef0f4;
+      --muted: #8a93a5;
+      --accent: #c8f542;
+      --accent-dim: rgba(200, 245, 66, 0.14);
+      --accent-ink: #0c0e12;
+      --danger: #ff5c5c;
+      --danger-dim: rgba(255, 92, 92, 0.16);
+      --success: #5ee9a0;
+      --radius: 16px;
+      --radius-sm: 10px;
+      --font-display: "Syne", sans-serif;
+      --font-body: "DM Sans", sans-serif;
+      --measure: 42rem;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     * { box-sizing: border-box; }
 
+    html { color-scheme: dark; }
+
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: "Segoe UI", system-ui, sans-serif;
+      font-family: var(--font-body);
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
 
-    .container {
-      max-width: 760px;
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background:
+        radial-gradient(ellipse 80% 55% at 15% -10%, rgba(200, 245, 66, 0.07), transparent 55%),
+        radial-gradient(ellipse 70% 50% at 90% 10%, rgba(100, 140, 180, 0.08), transparent 50%),
+        radial-gradient(ellipse 60% 40% at 50% 100%, rgba(255, 255, 255, 0.03), transparent 55%),
+        var(--bg);
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      opacity: 0.35;
+      pointer-events: none;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 180px 180px;
+      mix-blend-mode: overlay;
+    }
+
+    .shell {
+      max-width: 720px;
       margin: 0 auto;
-      padding: 48px 24px 64px;
+      padding: 48px 24px 80px;
+      animation: riseIn 0.7s var(--ease) both;
     }
 
-    header {
-      margin-bottom: 32px;
+    @keyframes riseIn {
+      from {
+        opacity: 0;
+        transform: translateY(14px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
     }
 
-    h1 {
-      margin: 0 0 8px;
-      font-size: 1.75rem;
-      font-weight: 600;
+    @keyframes pulseRec {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 92, 92, 0.35); }
+      50% { box-shadow: 0 0 0 10px rgba(255, 92, 92, 0); }
     }
 
-    .subtitle {
+    @keyframes fadePanel {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* —— Brand —— */
+    .brand {
+      margin-bottom: 36px;
+    }
+
+    .brand h1 {
+      margin: 0 0 10px;
+      font-family: var(--font-display);
+      font-size: clamp(2.4rem, 7vw, 3.5rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.05;
+    }
+
+    .brand-tagline {
+      margin: 0 0 16px;
       color: var(--muted);
-      margin: 0;
+      font-size: 1.05rem;
+      max-width: 28rem;
     }
 
-    .card {
+    .brand-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--muted);
+      font-size: 0.8rem;
+      line-height: 1.3;
+      max-width: 100%;
+    }
+
+    .chip:empty { display: none; }
+
+    .chip-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* —— Panels —— */
+    .panel {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 24px;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .stage {
+      padding: 28px 28px 24px;
+      margin-bottom: 14px;
+    }
+
+    .settings {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      padding: 16px 18px;
       margin-bottom: 20px;
+      background: rgba(18, 21, 28, 0.65);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
     }
 
-    .card h2 {
-      margin: 0 0 16px;
-      font-size: 1rem;
+    .transcript {
+      padding: 24px 28px 28px;
+      opacity: 0.92;
+      transition: opacity 0.3s var(--ease);
+    }
+
+    .transcript.has-result {
+      opacity: 1;
+      animation: fadePanel 0.45s var(--ease) both;
+    }
+
+    .panel-label {
+      margin: 0 0 18px;
+      font-size: 0.75rem;
       font-weight: 600;
-    }
-
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
-    }
-
-    .control-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
-      width: 100%;
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
-    }
-
-    .control-row:first-of-type {
-      margin-top: 0;
-      padding-top: 0;
-      border-top: none;
-    }
-
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      min-width: 180px;
-    }
-
-    .field-label {
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: var(--muted);
+      letter-spacing: 0.08em;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      color: var(--muted);
     }
 
-    .field-hint {
-      font-size: 0.8rem;
-      color: var(--muted);
+    /* —— Stage controls —— */
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
     }
 
     button, label.file-btn {
       appearance: none;
       border: none;
-      border-radius: 8px;
-      padding: 10px 18px;
+      font-family: var(--font-body);
       font-size: 0.95rem;
-      font-weight: 500;
+      font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s, opacity 0.15s;
+      transition: background 0.15s, color 0.15s, opacity 0.15s, transform 0.15s;
     }
 
     button:disabled, label.file-btn.disabled {
-      opacity: 0.45;
+      opacity: 0.4;
       cursor: not-allowed;
     }
 
     .btn-primary {
       background: var(--accent);
-      color: #fff;
+      color: var(--accent-ink);
+      border-radius: 12px;
+      padding: 16px 28px;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
     }
 
     .btn-primary:hover:not(:disabled) {
-      background: var(--accent-hover);
+      filter: brightness(1.06);
+      transform: translateY(-1px);
     }
 
     .btn-danger {
       background: var(--danger);
       color: #fff;
+      border-radius: 12px;
+      padding: 16px 28px;
+      font-size: 1.05rem;
+      animation: pulseRec 1.6s ease-in-out infinite;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      filter: brightness(1.05);
+    }
+
+    body.is-recording .btn-danger {
+      animation: pulseRec 1.6s ease-in-out infinite;
     }
 
     .btn-secondary {
-      background: var(--border);
+      background: rgba(255, 255, 255, 0.06);
       color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-weight: 500;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.1);
     }
 
     label.file-btn {
-      background: var(--border);
+      display: inline-flex;
+      align-items: center;
       color: var(--text);
-      display: inline-block;
+      background: transparent;
+      border-bottom: 1px solid var(--border-strong);
+      border-radius: 0;
+      padding: 6px 0;
+      font-weight: 500;
     }
 
     label.file-btn:hover:not(.disabled) {
-      background: #353b4d;
+      color: var(--accent);
+      border-bottom-color: var(--accent);
     }
 
     input[type="file"] { display: none; }
 
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .field-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+
+    .field-hint {
+      grid-column: 1 / -1;
+      margin: 0;
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
     select {
+      width: 100%;
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 9px 12px;
-      font-size: 0.95rem;
+      padding: 9px 10px;
+      font-family: var(--font-body);
+      font-size: 0.88rem;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
 
-    .status {
-      margin-top: 16px;
-      font-size: 0.9rem;
-      color: var(--muted);
-      min-height: 1.4em;
+    select:hover { border-color: var(--border-strong); }
+
+    select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-dim);
     }
 
-    .status.recording { color: var(--danger); }
-    .status.processing { color: var(--accent); }
-    .status.done { color: var(--success); }
+    select:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
 
     .waveform {
-      margin-top: 16px;
-      height: 48px;
+      margin-top: 22px;
+      height: 56px;
       display: flex;
       align-items: center;
+      justify-content: center;
       gap: 3px;
       opacity: 0;
-      transition: opacity 0.2s;
+      transition: opacity 0.25s var(--ease);
     }
 
     .waveform.active { opacity: 1; }
@@ -193,52 +351,119 @@
       background: var(--accent);
       border-radius: 2px;
       height: 8px;
-      transition: height 0.08s;
+      transition: height 0.1s ease-out;
+      opacity: 0.85;
     }
 
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px 16px;
+      margin-top: 16px;
+    }
+
+    .status {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--muted);
+      min-height: 1.4em;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+      opacity: 0.7;
+    }
+
+    .status.recording { color: var(--danger); }
+    .status.recording::before {
+      background: var(--danger);
+      opacity: 1;
+      box-shadow: 0 0 0 3px var(--danger-dim);
+    }
+
+    .status.processing { color: var(--accent); }
+    .status.processing::before {
+      background: var(--accent);
+      opacity: 1;
+    }
+
+    .status.done { color: var(--success); }
+    .status.done::before {
+      background: var(--success);
+      opacity: 1;
+    }
+
+    .version {
+      margin: 0;
+      font-size: 0.75rem;
+      color: var(--muted);
+      opacity: 0.7;
+    }
+
+    .version:empty { display: none; }
+
+    /* —— Transcript —— */
     .output {
-      min-height: 160px;
+      min-height: 180px;
       white-space: pre-wrap;
       word-break: break-word;
-      font-size: 1.05rem;
-      line-height: 1.7;
+      font-size: 1.12rem;
+      line-height: 1.75;
+      max-width: var(--measure);
     }
 
     .output.empty {
       color: var(--muted);
-      font-style: italic;
+      font-style: normal;
+      font-size: 1rem;
     }
 
     .meta {
-      margin-top: 16px;
-      padding-top: 16px;
+      margin-top: 20px;
+      padding-top: 14px;
       border-top: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
-      gap: 16px;
-      font-size: 0.85rem;
+      gap: 10px 18px;
+      font-size: 0.8rem;
       color: var(--muted);
+    }
+
+    .meta span {
+      display: inline-flex;
+      align-items: center;
     }
 
     .actions {
       margin-top: 16px;
       display: flex;
+      flex-wrap: wrap;
       gap: 10px;
     }
 
     .segment-list {
-      margin-top: 20px;
+      margin-top: 22px;
       border-top: 1px solid var(--border);
-      padding-top: 16px;
+      padding-top: 8px;
     }
 
     .segment {
       display: grid;
-      grid-template-columns: 80px 1fr;
-      gap: 12px;
-      padding: 8px 0;
+      grid-template-columns: 96px 1fr;
+      gap: 14px;
+      padding: 12px 0;
       border-bottom: 1px solid var(--border);
-      font-size: 0.9rem;
+      font-size: 0.92rem;
     }
 
     .segment:last-child { border-bottom: none; }
@@ -246,70 +471,112 @@
     .segment time {
       color: var(--muted);
       font-variant-numeric: tabular-nums;
+      font-size: 0.82rem;
+      padding-top: 2px;
+    }
+
+    @media (max-width: 640px) {
+      .shell {
+        padding: 32px 18px 64px;
+      }
+
+      .brand {
+        margin-bottom: 28px;
+      }
+
+      .stage,
+      .transcript {
+        padding: 22px 18px;
+      }
+
+      .settings {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+
+      .cta-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .btn-primary,
+      .btn-danger {
+        width: 100%;
+        text-align: center;
+      }
+
+      label.file-btn {
+        align-self: flex-start;
+      }
+
+      .segment {
+        grid-template-columns: 1fr;
+        gap: 4px;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>Speech to Text Agent</h1>
-      <p class="subtitle">Record from your microphone or upload an audio file.</p>
-      <p id="backendInfo" class="subtitle"></p>
+  <div class="shell">
+    <header class="brand">
+      <h1>Speech to Text</h1>
+      <p class="brand-tagline">Record from your mic or upload audio — get a clean transcript in seconds.</p>
+      <div class="brand-meta">
+        <span id="backendInfo" class="chip"></span>
+      </div>
     </header>
 
-    <section class="card">
-      <h2>Input</h2>
-      <div class="controls">
-        <div class="control-row">
-          <button id="recordBtn" class="btn-primary" type="button">Start recording</button>
-          <label class="file-btn" for="fileInput">Upload audio</label>
-          <input id="fileInput" type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac" />
-        </div>
-
-        <div class="control-row">
-          <div class="field">
-            <label class="field-label" for="modeSelect">Transcription mode</label>
-            <select id="modeSelect" aria-label="Transcription mode">
-              <option value="server">Server transcription</option>
-              <option value="browser">Browser live (Chrome/Edge)</option>
-            </select>
-            <span class="field-hint">Use Browser live for free mic transcription without a cloud API key.</span>
-          </div>
-
-          <div class="field">
-            <label class="field-label" for="taskSelect">Task</label>
-            <select id="taskSelect" aria-label="Task">
-              <option value="transcribe">Transcribe</option>
-              <option value="translate">Translate to English</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label class="field-label" for="languageSelect">Language</label>
-            <select id="languageSelect" aria-label="Language">
-              <option value="">Auto-detect language</option>
-              <option value="en">English</option>
-              <option value="es">Spanish</option>
-              <option value="fr">French</option>
-              <option value="de">German</option>
-              <option value="it">Italian</option>
-              <option value="pt">Portuguese</option>
-              <option value="zh">Chinese</option>
-              <option value="ja">Japanese</option>
-              <option value="ko">Korean</option>
-              <option value="ar">Arabic</option>
-              <option value="hi">Hindi</option>
-            </select>
-          </div>
-        </div>
+    <section class="panel stage" aria-label="Recording">
+      <p class="panel-label">Capture</p>
+      <div class="cta-row">
+        <button id="recordBtn" class="btn-primary" type="button">Start recording</button>
+        <label class="file-btn" for="fileInput">Upload audio</label>
+        <input id="fileInput" type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac" />
       </div>
       <div id="waveform" class="waveform" aria-hidden="true"></div>
-      <p id="status" class="status">Ready</p>
-      <p id="versionInfo" class="status"></p>
+      <div class="status-row">
+        <p id="status" class="status">Ready</p>
+        <p id="versionInfo" class="version"></p>
+      </div>
     </section>
 
-    <section class="card">
-      <h2>Transcription</h2>
+    <div class="settings" aria-label="Transcription settings">
+      <div class="field">
+        <label class="field-label" for="modeSelect">Mode</label>
+        <select id="modeSelect" aria-label="Transcription mode">
+          <option value="server">Server transcription</option>
+          <option value="browser">Browser live (Chrome/Edge)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field-label" for="taskSelect">Task</label>
+        <select id="taskSelect" aria-label="Task">
+          <option value="transcribe">Transcribe</option>
+          <option value="translate">Translate to English</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field-label" for="languageSelect">Language</label>
+        <select id="languageSelect" aria-label="Language">
+          <option value="">Auto-detect language</option>
+          <option value="en">English</option>
+          <option value="es">Spanish</option>
+          <option value="fr">French</option>
+          <option value="de">German</option>
+          <option value="it">Italian</option>
+          <option value="pt">Portuguese</option>
+          <option value="zh">Chinese</option>
+          <option value="ja">Japanese</option>
+          <option value="ko">Korean</option>
+          <option value="ar">Arabic</option>
+          <option value="hi">Hindi</option>
+        </select>
+      </div>
+      <p class="field-hint">Browser live works free in Chrome/Edge with no cloud API key. File upload needs Server mode.</p>
+    </div>
+
+    <section id="transcriptPanel" class="panel transcript" aria-label="Transcription">
+      <p class="panel-label">Transcript</p>
       <div id="output" class="output empty">Your transcription will appear here.</div>
       <div id="meta" class="meta" hidden></div>
       <div class="actions">
@@ -335,6 +602,7 @@
     const copyBtn = document.getElementById("copyBtn");
     const downloadBtn = document.getElementById("downloadBtn");
     const waveformEl = document.getElementById("waveform");
+    const transcriptPanel = document.getElementById("transcriptPanel");
 
     let mediaRecorder = null;
     let audioChunks = [];
@@ -347,33 +615,46 @@
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+    function setRecordingUi(active) {
+      document.body.classList.toggle("is-recording", active);
+    }
+
+    function markHasResult(has) {
+      transcriptPanel.classList.toggle("has-result", has);
+    }
+
     async function loadBackendInfo() {
       try {
         const response = await fetch("/health");
         if (!response.ok) return;
         const data = await response.json();
+        const dot = '<span class="chip-dot" aria-hidden="true"></span>';
         if (data.serverless && !data.google_configured && !data.openai_configured) {
-          backendInfo.textContent =
-            "Deployed on serverless: set GEMINI_API_KEY (or OPENAI_API_KEY) in Vercel, or use Browser live mode.";
-          if (SpeechRecognition) modeSelect.value = "browser";
+          backendInfo.innerHTML =
+            `${dot}Serverless — set GEMINI_API_KEY or OPENAI_API_KEY, or use Browser live`;
+          if (SpeechRecognition) {
+            modeSelect.value = "browser";
+            taskSelect.disabled = true;
+          }
         } else if (data.backend === "google") {
-          backendInfo.textContent = "Server backend: Google Gemini.";
+          backendInfo.innerHTML = `${dot}Google Gemini`;
         } else if (data.backend === "openai") {
-          backendInfo.textContent = "Server backend: OpenAI Whisper API.";
+          backendInfo.innerHTML = `${dot}OpenAI Whisper API`;
         } else {
-          backendInfo.textContent = "Server backend: local faster-whisper.";
+          backendInfo.innerHTML = `${dot}Local faster-whisper`;
         }
         if (data.version) {
-          versionInfo.textContent = `App version ${data.version}`;
+          versionInfo.textContent = `v${data.version}`;
         }
       } catch (_) {
-        backendInfo.textContent = "Server unavailable — browser mode may still work.";
+        backendInfo.innerHTML =
+          '<span class="chip-dot" aria-hidden="true"></span>Server unavailable — browser mode may still work';
       }
     }
 
     loadBackendInfo();
 
-    const bars = Array.from({ length: 32 }, () => {
+    const bars = Array.from({ length: 40 }, () => {
       const bar = document.createElement("span");
       waveformEl.appendChild(bar);
       return bar;
@@ -390,6 +671,7 @@
       outputEl.classList.toggle("empty", !text);
       copyBtn.disabled = !text;
       downloadBtn.disabled = !text;
+      markHasResult(Boolean(text));
     }
 
     function formatTime(seconds) {
@@ -449,11 +731,13 @@
         setStatus("Done", "done");
       } catch (error) {
         setOutput("");
+        markHasResult(false);
         const message = error.message || "Transcription failed";
         setStatus(`Error: ${message}`, "");
         if (message.includes("quota") || message.includes("Browser live")) {
           if (SpeechRecognition) {
             modeSelect.value = "browser";
+            taskSelect.disabled = true;
             setStatus(`${message} — switched to Browser live mode.`, "");
           }
         }
@@ -469,7 +753,7 @@
       const audioCtx = new AudioContext();
       const source = audioCtx.createMediaStreamSource(stream);
       analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 64;
+      analyser.fftSize = 128;
       source.connect(analyser);
       waveformEl.classList.add("active");
 
@@ -479,7 +763,7 @@
         analyser.getByteFrequencyData(data);
         bars.forEach((bar, i) => {
           const value = data[i] || 0;
-          bar.style.height = `${8 + (value / 255) * 40}px`;
+          bar.style.height = `${8 + (value / 255) * 48}px`;
         });
         animationId = requestAnimationFrame(draw);
       }
@@ -530,6 +814,7 @@
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         speechRecognition.start();
         isRecording = true;
+        setRecordingUi(true);
         recordBtn.textContent = "Stop recording";
         recordBtn.className = "btn-danger";
         setStatus("Listening in browser...", "recording");
@@ -556,6 +841,7 @@
       segmentsEl.hidden = true;
       setStatus(text ? "Done" : "No speech detected", text ? "done" : "");
       isRecording = false;
+      setRecordingUi(false);
       recordBtn.textContent = "Start recording";
       recordBtn.className = "btn-primary";
     }
@@ -581,6 +867,7 @@
         };
         mediaRecorder.start();
         isRecording = true;
+        setRecordingUi(true);
         recordBtn.textContent = "Stop recording";
         recordBtn.className = "btn-danger";
         setStatus("Recording...", "recording");
@@ -600,6 +887,7 @@
         mediaRecorder.stop();
       }
       isRecording = false;
+      setRecordingUi(false);
       recordBtn.textContent = "Start recording";
       recordBtn.className = "btn-primary";
     }
