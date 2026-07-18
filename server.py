@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -15,11 +15,34 @@ from transcribe import SUPPORTED_EXTENSIONS, SpeechToTextAgent, is_serverless, r
 
 STATIC_DIR = Path(__file__).parent / "static"
 MODEL_SIZE = os.environ.get("WHISPER_MODEL", "base")
+APP_VERSION = "1.2.0"
 
 agent: SpeechToTextAgent | None = None
 
 
+def _google_error_status(exc: Exception) -> int | None:
+    try:
+        from google.genai import errors as genai_errors
+    except ImportError:
+        return None
+
+    if isinstance(exc, genai_errors.APIError):
+        code = getattr(exc, "code", None)
+        if code in (401, 403, 429):
+            return int(code)
+    return None
+
+
 def _friendly_transcription_error(exc: Exception) -> str:
+    google_status = _google_error_status(exc)
+    if google_status is not None:
+        if google_status == 429:
+            return (
+                "Google Gemini rate limit or quota exceeded. Wait a moment and try again, "
+                "or check your quota at aistudio.google.com."
+            )
+        return "Invalid or missing Gemini API key. Check GEMINI_API_KEY (or GOOGLE_API_KEY) in your environment variables."
+
     try:
         from openai import APIStatusError
     except ImportError:
@@ -41,6 +64,10 @@ def _friendly_transcription_error(exc: Exception) -> str:
 
 
 def _transcription_error_status(exc: Exception) -> int:
+    google_status = _google_error_status(exc)
+    if google_status is not None:
+        return 401 if google_status == 403 else google_status
+
     try:
         from openai import APIStatusError
     except ImportError:
@@ -85,7 +112,16 @@ class TranscriptionResponse(BaseModel):
 
 @app.get("/")
 async def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    return Response(
+        content=html,
+        media_type="text/html",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-App-Version": APP_VERSION,
+        },
+    )
 
 
 @app.get("/health")
@@ -93,10 +129,13 @@ async def health():
     backend = resolve_backend()
     return {
         "status": "ok",
+        "version": APP_VERSION,
         "model": MODEL_SIZE,
         "backend": backend,
         "serverless": is_serverless(),
         "openai_configured": bool(os.environ.get("OPENAI_API_KEY")),
+        "google_configured": bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")),
+        "features": ["browser-live", "server-transcription"],
     }
 
 

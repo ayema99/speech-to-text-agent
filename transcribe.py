@@ -10,7 +10,26 @@ from typing import BinaryIO, Literal
 
 SUPPORTED_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm", ".mp4", ".mpeg", ".mpga", ".oga"}
 
-BackendName = Literal["local", "openai"]
+BackendName = Literal["local", "openai", "google"]
+
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+
+GEMINI_MIME_TYPES = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".mpeg": "audio/mpeg",
+    ".mpga": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".mp4": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".flac": "audio/flac",
+    ".webm": "audio/webm",
+}
+
+
+def gemini_api_key() -> str | None:
+    return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
 
 
 def is_serverless() -> bool:
@@ -56,14 +75,15 @@ class TranscriptionResult:
 
 
 def resolve_backend() -> BackendName:
-    if os.environ.get("TRANSCRIBE_BACKEND") == "openai":
-        return "openai"
-    if os.environ.get("TRANSCRIBE_BACKEND") == "local":
-        return "local"
+    forced = os.environ.get("TRANSCRIBE_BACKEND")
+    if forced in {"google", "openai", "local"}:
+        return forced  # type: ignore[return-value]
+    if gemini_api_key():
+        return "google"
     if os.environ.get("OPENAI_API_KEY"):
         return "openai"
     if is_serverless():
-        return "openai"
+        return "google"
     return "local"
 
 
@@ -87,6 +107,8 @@ class SpeechToTextAgent:
     def backend_label(self) -> str:
         if self.backend == "openai":
             return "openai-whisper-1"
+        if self.backend == "google":
+            return f"google-{GEMINI_MODEL}"
         return f"faster-whisper-{self.model_size}"
 
     def _require_openai_key(self) -> str:
@@ -95,6 +117,16 @@ class SpeechToTextAgent:
             raise RuntimeError(
                 "OPENAI_API_KEY is required on Vercel/serverless. "
                 #"Add it in Vercel → Project → Settings → Environment Variables, then redeploy."
+            )
+        return api_key
+
+    def _require_google_key(self) -> str:
+        api_key = gemini_api_key()
+        if not api_key:
+            raise RuntimeError(
+                "GEMINI_API_KEY (or GOOGLE_API_KEY) is required for the Google backend. "
+                "Get a key from Google AI Studio (aistudio.google.com/apikey), "
+                "then set it in your environment or Vercel project settings and redeploy."
             )
         return api_key
 
@@ -166,9 +198,60 @@ class SpeechToTextAgent:
         language: str | None,
         task: str,
     ) -> TranscriptionResult:
+        if self.backend == "google":
+            return self._transcribe_google(audio_path, language=language, task=task)
         if self.backend == "openai":
             return self._transcribe_openai(audio_path, language=language, task=task)
         return self._transcribe_local(audio_path, language=language, task=task)
+
+    def _transcribe_google(
+        self,
+        audio_path: str,
+        *,
+        language: str | None,
+        task: str,
+    ) -> TranscriptionResult:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=self._require_google_key())
+
+        with open(audio_path, "rb") as audio_file:
+            audio_bytes = audio_file.read()
+
+        mime_type = GEMINI_MIME_TYPES.get(Path(audio_path).suffix.lower(), "audio/mpeg")
+
+        if task == "translate":
+            prompt = (
+                "Translate the spoken audio to English and output only the "
+                "translation, with no commentary, labels, or timestamps."
+            )
+        else:
+            language_hint = f" The spoken language is {language}." if language else ""
+            prompt = (
+                "Transcribe the spoken audio verbatim. Output only the transcript "
+                "text, with no commentary, labels, or timestamps." + language_hint
+            )
+
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=[prompt, types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)],
+        )
+
+        text = (getattr(response, "text", "") or "").strip()
+
+        try:
+            duration = self.get_audio_duration(audio_path)
+        except Exception:
+            duration = 0.0
+
+        return TranscriptionResult(
+            text=text,
+            language=language,
+            duration_seconds=round(duration, 2),
+            segments=[],
+            backend=self.backend_label,
+        )
 
     def _transcribe_openai(
         self,

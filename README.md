@@ -46,30 +46,48 @@ python cli.py foreign.mp3 --task translate
 | `--json` | Output full JSON with segments |
 | `-o`, `--output` | Write result to a file |
 
+## Cloud backends (Google Gemini or OpenAI)
+
+Besides the local faster-whisper backend, the agent supports two cloud backends. It auto-selects one based on which API key is set (Gemini takes priority), or you can force it with `TRANSCRIBE_BACKEND`.
+
+### Google AI Studio (Gemini)
+
+1. Get an API key from [Google AI Studio](https://aistudio.google.com/apikey)
+2. Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your environment
+3. Optionally set `GEMINI_MODEL` (default `gemini-flash-latest`; e.g. `gemini-3-flash-preview`, `gemini-flash-lite-latest`)
+
+The Google backend returns a plain transcript. Unlike Whisper, it does **not** provide per-segment timestamps, and duration is computed locally when possible.
+
+### OpenAI Whisper API
+
+Set `OPENAI_API_KEY` = your [OpenAI API key](https://platform.openai.com/api-keys).
+
 ## Deploy on Vercel
 
-**Vercel cannot run local Whisper** (read-only filesystem, size/time limits). Use the **OpenAI Whisper API** instead:
+**Vercel cannot run local Whisper** (read-only filesystem, size/time limits). Use a cloud backend instead:
 
 1. Push this repo to GitHub
 2. Import the project in [Vercel](https://vercel.com)
-3. Add environment variable: `OPENAI_API_KEY` = your [OpenAI API key](https://platform.openai.com/api-keys)
+3. Add environment variable `GEMINI_API_KEY` (Google Gemini) or `OPENAI_API_KEY` (OpenAI)
 4. Redeploy
 
-The app auto-detects Vercel and uses the OpenAI backend. Temp files are written to `/tmp`.
+The app auto-detects Vercel and uses a cloud backend. Temp files are written to `/tmp`.
 
 **Without an API key**, switch to **Browser live** mode in the UI (Chrome/Edge) for microphone transcription with no server.
 
 | Environment variable | Purpose |
 |---------------------|---------|
-| `OPENAI_API_KEY` | Required on Vercel for server transcription |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Google Gemini backend API key |
+| `GEMINI_MODEL` | Gemini model (default `gemini-flash-latest`) |
+| `OPENAI_API_KEY` | OpenAI Whisper backend API key |
 | `WHISPER_MODEL` | Local backend only (`base`, `small`, etc.) |
-| `TRANSCRIBE_BACKEND` | Force `openai` or `local` |
+| `TRANSCRIBE_BACKEND` | Force `google`, `openai`, or `local` |
 
 ## Local vs Vercel dependencies
 
 | File | Use case |
 |------|----------|
-| `requirements.txt` | Vercel / serverless (FastAPI + OpenAI API) |
+| `requirements.txt` | Vercel / serverless (FastAPI + Gemini / OpenAI APIs) |
 | `requirements-local.txt` | Local dev with offline faster-whisper |
 
 ## Configuration

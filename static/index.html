@@ -71,6 +71,43 @@
       align-items: center;
     }
 
+    .control-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      width: 100%;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .control-row:first-of-type {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 180px;
+    }
+
+    .field-label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .field-hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
     button, label.file-btn {
       appearance: none;
       border: none;
@@ -223,34 +260,52 @@
     <section class="card">
       <h2>Input</h2>
       <div class="controls">
-        <button id="recordBtn" class="btn-primary" type="button">Start recording</button>
-        <label class="file-btn" for="fileInput">Upload audio</label>
-        <input id="fileInput" type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac" />
-        <select id="modeSelect" aria-label="Transcription mode">
-          <option value="server">Server transcription</option>
-          <option value="browser">Browser live (Chrome/Edge)</option>
-        </select>
-        <select id="taskSelect" aria-label="Task">
-          <option value="transcribe">Transcribe</option>
-          <option value="translate">Translate to English</option>
-        </select>
-        <select id="languageSelect" aria-label="Language">
-          <option value="">Auto-detect language</option>
-          <option value="en">English</option>
-          <option value="es">Spanish</option>
-          <option value="fr">French</option>
-          <option value="de">German</option>
-          <option value="it">Italian</option>
-          <option value="pt">Portuguese</option>
-          <option value="zh">Chinese</option>
-          <option value="ja">Japanese</option>
-          <option value="ko">Korean</option>
-          <option value="ar">Arabic</option>
-          <option value="hi">Hindi</option>
-        </select>
+        <div class="control-row">
+          <button id="recordBtn" class="btn-primary" type="button">Start recording</button>
+          <label class="file-btn" for="fileInput">Upload audio</label>
+          <input id="fileInput" type="file" accept="audio/*,.webm,.mp3,.wav,.m4a,.ogg,.flac" />
+        </div>
+
+        <div class="control-row">
+          <div class="field">
+            <label class="field-label" for="modeSelect">Transcription mode</label>
+            <select id="modeSelect" aria-label="Transcription mode">
+              <option value="server">Server transcription</option>
+              <option value="browser">Browser live (Chrome/Edge)</option>
+            </select>
+            <span class="field-hint">Use Browser live for free mic transcription without a cloud API key.</span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="taskSelect">Task</label>
+            <select id="taskSelect" aria-label="Task">
+              <option value="transcribe">Transcribe</option>
+              <option value="translate">Translate to English</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="languageSelect">Language</label>
+            <select id="languageSelect" aria-label="Language">
+              <option value="">Auto-detect language</option>
+              <option value="en">English</option>
+              <option value="es">Spanish</option>
+              <option value="fr">French</option>
+              <option value="de">German</option>
+              <option value="it">Italian</option>
+              <option value="pt">Portuguese</option>
+              <option value="zh">Chinese</option>
+              <option value="ja">Japanese</option>
+              <option value="ko">Korean</option>
+              <option value="ar">Arabic</option>
+              <option value="hi">Hindi</option>
+            </select>
+          </div>
+        </div>
       </div>
       <div id="waveform" class="waveform" aria-hidden="true"></div>
       <p id="status" class="status">Ready</p>
+      <p id="versionInfo" class="status"></p>
     </section>
 
     <section class="card">
@@ -272,6 +327,7 @@
     const taskSelect = document.getElementById("taskSelect");
     const languageSelect = document.getElementById("languageSelect");
     const backendInfo = document.getElementById("backendInfo");
+    const versionInfo = document.getElementById("versionInfo");
     const statusEl = document.getElementById("status");
     const outputEl = document.getElementById("output");
     const metaEl = document.getElementById("meta");
@@ -296,14 +352,19 @@
         const response = await fetch("/health");
         if (!response.ok) return;
         const data = await response.json();
-        if (data.serverless && !data.openai_configured) {
+        if (data.serverless && !data.google_configured && !data.openai_configured) {
           backendInfo.textContent =
-            "Deployed on serverless: set OPENAI_API_KEY in Vercel, or use Browser live mode.";
+            "Deployed on serverless: set GEMINI_API_KEY (or OPENAI_API_KEY) in Vercel, or use Browser live mode.";
           if (SpeechRecognition) modeSelect.value = "browser";
+        } else if (data.backend === "google") {
+          backendInfo.textContent = "Server backend: Google Gemini.";
         } else if (data.backend === "openai") {
           backendInfo.textContent = "Server backend: OpenAI Whisper API.";
         } else {
           backendInfo.textContent = "Server backend: local faster-whisper.";
+        }
+        if (data.version) {
+          versionInfo.textContent = `App version ${data.version}`;
         }
       } catch (_) {
         backendInfo.textContent = "Server unavailable — browser mode may still work.";
