@@ -71,7 +71,7 @@ Set `OPENAI_API_KEY` = your [OpenAI API key](https://platform.openai.com/api-key
 3. Add environment variable `GEMINI_API_KEY` (Google Gemini) and, for fallback, `OPENAI_API_KEY` (OpenAI)
 4. Redeploy
 
-The app auto-detects Vercel and uses a cloud backend. Temp files are written to `/tmp`.
+The app auto-detects Vercel and uses a cloud backend. Temp files are written to `/tmp`. Vercel loads the FastAPI `app` from `server.py` and forwards the original request path, so `/`, `/health`, and `/api/transcribe` do not need a rewrite to `/api/index`.
 
 **Without an API key**, switch to **Browser live** mode in the UI (Chrome/Edge) for microphone transcription with no server.
 

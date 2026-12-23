@@ -10,6 +10,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from transcribe import (
     GEMINI_MODEL,
@@ -110,6 +111,36 @@ app = FastAPI(
     description="Convert speech to text using local Whisper or OpenAI API.",
     lifespan=lifespan,
 )
+
+
+class RestoreVercelPathMiddleware:
+    """Undo a leftover rewrite that delivers every request as /api/index."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            path = scope.get("path") or "/"
+            if path == "/api/index" or path.startswith("/api/index/"):
+                headers = {
+                    key.decode("latin-1").lower(): value.decode("latin-1")
+                    for key, value in scope.get("headers", [])
+                }
+                original = (
+                    headers.get("x-forwarded-uri")
+                    or headers.get("x-invoke-path")
+                    or ""
+                ).split("?")[0]
+                if original and original != "/api/index" and not original.startswith("/api/index/"):
+                    restored = original if original.startswith("/") else f"/{original}"
+                else:
+                    restored = path[len("/api/index"):] or "/"
+                scope = {**scope, "path": restored, "raw_path": restored.encode("utf-8")}
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(RestoreVercelPathMiddleware)
 
 
 class TranscriptionResponse(BaseModel):
