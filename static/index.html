@@ -637,7 +637,9 @@
             taskSelect.disabled = true;
           }
         } else if (data.backend === "google") {
-          backendInfo.innerHTML = `${dot}Google Gemini`;
+          backendInfo.innerHTML = data.openai_fallback
+            ? `${dot}Google Gemini · OpenAI fallback`
+            : `${dot}Google Gemini`;
         } else if (data.backend === "openai") {
           backendInfo.innerHTML = `${dot}OpenAI Whisper API`;
         } else {

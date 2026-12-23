@@ -48,13 +48,13 @@ python cli.py foreign.mp3 --task translate
 
 ## Cloud backends (Google Gemini or OpenAI)
 
-Besides the local faster-whisper backend, the agent supports two cloud backends. It auto-selects one based on which API key is set (Gemini takes priority), or you can force it with `TRANSCRIBE_BACKEND`.
+Besides the local faster-whisper backend, the agent supports two cloud backends. It auto-selects one based on which API key is set (Gemini takes priority), or you can force it with `TRANSCRIBE_BACKEND`. If Gemini is selected and `OPENAI_API_KEY` is also set, failed or empty Gemini transcripts automatically fall back to OpenAI Whisper.
 
 ### Google AI Studio (Gemini)
 
 1. Get an API key from [Google AI Studio](https://aistudio.google.com/apikey)
 2. Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your environment
-3. Optionally set `GEMINI_MODEL` (default `gemini-flash-latest`; e.g. `gemini-3-flash-preview`, `gemini-flash-lite-latest`)
+3. Optionally set `GEMINI_MODEL` (default `gemini-3.5-flash-lite`; e.g. `gemini-flash-lite-latest`, `gemini-flash-latest`)
 
 The Google backend returns a plain transcript. Unlike Whisper, it does **not** provide per-segment timestamps, and duration is computed locally when possible.
 
@@ -68,7 +68,7 @@ Set `OPENAI_API_KEY` = your [OpenAI API key](https://platform.openai.com/api-key
 
 1. Push this repo to GitHub
 2. Import the project in [Vercel](https://vercel.com)
-3. Add environment variable `GEMINI_API_KEY` (Google Gemini) or `OPENAI_API_KEY` (OpenAI)
+3. Add environment variable `GEMINI_API_KEY` (Google Gemini) and, for fallback, `OPENAI_API_KEY` (OpenAI)
 4. Redeploy
 
 The app auto-detects Vercel and uses a cloud backend. Temp files are written to `/tmp`.
@@ -78,8 +78,9 @@ The app auto-detects Vercel and uses a cloud backend. Temp files are written to 
 | Environment variable | Purpose |
 |---------------------|---------|
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Google Gemini backend API key |
-| `GEMINI_MODEL` | Gemini model (default `gemini-flash-latest`) |
-| `OPENAI_API_KEY` | OpenAI Whisper backend API key |
+| `GEMINI_MODEL` | Gemini model (default `gemini-3.5-flash-lite`) |
+| `GEMINI_TIMEOUT_MS` | Gemini request timeout in milliseconds (default `45000`) |
+| `OPENAI_API_KEY` | OpenAI Whisper backend API key; also used as Gemini fallback |
 | `WHISPER_MODEL` | Local backend only (`base`, `small`, etc.) |
 | `TRANSCRIBE_BACKEND` | Force `google`, `openai`, or `local` |
 

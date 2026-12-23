@@ -1,7 +1,8 @@
-"""Speech-to-text transcription with local Whisper or OpenAI API backends."""
+"""Speech-to-text transcription with local Whisper, Gemini, or OpenAI backends."""
 
 from __future__ import annotations
 
+import logging
 import os
 import tempfile
 from dataclasses import dataclass
@@ -12,7 +13,11 @@ SUPPORTED_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".flac", ".webm", ".mp4"
 
 BackendName = Literal["local", "openai", "google"]
 
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+logger = logging.getLogger(__name__)
+
+# Stable Flash-Lite ID: lower latency than gemini-flash-latest, with audio support.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_TIMEOUT_MS = int(os.environ.get("GEMINI_TIMEOUT_MS", "45000"))
 
 GEMINI_MIME_TYPES = {
     ".wav": "audio/wav",
@@ -30,6 +35,10 @@ GEMINI_MIME_TYPES = {
 
 def gemini_api_key() -> str | None:
     return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+
+
+def openai_api_key() -> str | None:
+    return os.environ.get("OPENAI_API_KEY")
 
 
 def is_serverless() -> bool:
@@ -80,7 +89,7 @@ def resolve_backend() -> BackendName:
         return forced  # type: ignore[return-value]
     if gemini_api_key():
         return "google"
-    if os.environ.get("OPENAI_API_KEY"):
+    if openai_api_key():
         return "openai"
     if is_serverless():
         return "google"
@@ -112,13 +121,16 @@ class SpeechToTextAgent:
         return f"faster-whisper-{self.model_size}"
 
     def _require_openai_key(self) -> str:
-        api_key = os.environ.get("OPENAI_API_KEY")
+        api_key = openai_api_key()
         if not api_key:
             raise RuntimeError(
-                "OPENAI_API_KEY is required on Vercel/serverless. "
-                #"Add it in Vercel → Project → Settings → Environment Variables, then redeploy."
+                "OPENAI_API_KEY is required for the OpenAI backend. "
+                "Add it in your environment or Vercel project settings, then redeploy."
             )
         return api_key
+
+    def _can_fallback_to_openai(self) -> bool:
+        return self.backend == "google" and bool(openai_api_key())
 
     def _require_google_key(self) -> str:
         api_key = gemini_api_key()
@@ -199,10 +211,38 @@ class SpeechToTextAgent:
         task: str,
     ) -> TranscriptionResult:
         if self.backend == "google":
-            return self._transcribe_google(audio_path, language=language, task=task)
+            return self._transcribe_google_with_fallback(audio_path, language=language, task=task)
         if self.backend == "openai":
             return self._transcribe_openai(audio_path, language=language, task=task)
         return self._transcribe_local(audio_path, language=language, task=task)
+
+    def _transcribe_google_with_fallback(
+        self,
+        audio_path: str,
+        *,
+        language: str | None,
+        task: str,
+    ) -> TranscriptionResult:
+        google_error: Exception | None = None
+        try:
+            result = self._transcribe_google(audio_path, language=language, task=task)
+            if result.text:
+                return result
+            google_error = RuntimeError("Gemini returned an empty transcript")
+        except Exception as exc:
+            google_error = exc
+
+        if not self._can_fallback_to_openai():
+            raise google_error
+
+        logger.warning("Gemini transcription failed (%s); falling back to OpenAI Whisper", google_error)
+        try:
+            return self._transcribe_openai(audio_path, language=language, task=task)
+        except Exception as openai_exc:
+            raise RuntimeError(
+                f"Gemini transcription failed ({google_error}). "
+                f"OpenAI fallback also failed ({openai_exc})."
+            ) from openai_exc
 
     def _transcribe_google(
         self,
@@ -214,7 +254,10 @@ class SpeechToTextAgent:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=self._require_google_key())
+        client = genai.Client(
+            api_key=self._require_google_key(),
+            http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_MS),
+        )
 
         with open(audio_path, "rb") as audio_file:
             audio_bytes = audio_file.read()
@@ -250,7 +293,7 @@ class SpeechToTextAgent:
             language=language,
             duration_seconds=round(duration, 2),
             segments=[],
-            backend=self.backend_label,
+            backend=f"google-{GEMINI_MODEL}",
         )
 
     def _transcribe_openai(
@@ -262,7 +305,7 @@ class SpeechToTextAgent:
     ) -> TranscriptionResult:
         from openai import OpenAI
 
-        client = OpenAI(api_key=self._require_openai_key())
+        client = OpenAI(api_key=self._require_openai_key(), timeout=60.0)
 
         with open(audio_path, "rb") as audio_file:
             if task == "translate":
@@ -295,7 +338,7 @@ class SpeechToTextAgent:
             language=detected_language,
             duration_seconds=round(duration, 2),
             segments=segments,
-            backend=self.backend_label,
+            backend="openai-whisper-1",
         )
 
     def _transcribe_local(
@@ -331,7 +374,7 @@ class SpeechToTextAgent:
             language=info.language,
             duration_seconds=round(info.duration, 2),
             segments=segments,
-            backend=self.backend_label,
+            backend=f"faster-whisper-{self.model_size}",
         )
 
     @staticmethod

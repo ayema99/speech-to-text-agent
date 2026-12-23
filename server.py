@@ -11,11 +11,17 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from transcribe import SUPPORTED_EXTENSIONS, SpeechToTextAgent, is_serverless, resolve_backend
+from transcribe import (
+    GEMINI_MODEL,
+    SUPPORTED_EXTENSIONS,
+    SpeechToTextAgent,
+    is_serverless,
+    resolve_backend,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 MODEL_SIZE = os.environ.get("WHISPER_MODEL", "base")
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 
 agent: SpeechToTextAgent | None = None
 
@@ -28,7 +34,7 @@ def _google_error_status(exc: Exception) -> int | None:
 
     if isinstance(exc, genai_errors.APIError):
         code = getattr(exc, "code", None)
-        if code in (401, 403, 429):
+        if code in (401, 403, 429, 503):
             return int(code)
     return None
 
@@ -40,6 +46,10 @@ def _friendly_transcription_error(exc: Exception) -> str:
             return (
                 "Google Gemini rate limit or quota exceeded. Wait a moment and try again, "
                 "or check your quota at aistudio.google.com."
+            )
+        if google_status == 503:
+            return (
+                "Google Gemini is temporarily unavailable or overloaded. Wait a moment and try again."
             )
         return "Invalid or missing Gemini API key. Check GEMINI_API_KEY (or GOOGLE_API_KEY) in your environment variables."
 
@@ -132,9 +142,11 @@ async def health():
         "version": APP_VERSION,
         "model": MODEL_SIZE,
         "backend": backend,
+        "gemini_model": GEMINI_MODEL,
         "serverless": is_serverless(),
         "openai_configured": bool(os.environ.get("OPENAI_API_KEY")),
         "google_configured": bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")),
+        "openai_fallback": backend == "google" and bool(os.environ.get("OPENAI_API_KEY")),
         "features": ["browser-live", "server-transcription"],
     }
 
