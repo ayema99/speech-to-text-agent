@@ -428,6 +428,10 @@
       font-size: 1rem;
     }
 
+    .output .interim {
+      color: var(--muted);
+    }
+
     .meta {
       margin-top: 20px;
       padding-top: 14px;
@@ -520,7 +524,7 @@
   <div class="shell">
     <header class="brand">
       <h1>Speech to Text</h1>
-      <p class="brand-tagline">Record from your mic or upload audio — get a clean transcript in seconds.</p>
+      <p class="brand-tagline">Speak and see words appear live. The transcript is cleaned up after you stop.</p>
       <div class="brand-meta">
         <span id="backendInfo" class="chip"></span>
       </div>
@@ -544,8 +548,8 @@
       <div class="field">
         <label class="field-label" for="modeSelect">Mode</label>
         <select id="modeSelect" aria-label="Transcription mode">
+          <option value="live">Live captions</option>
           <option value="server">Server transcription</option>
-          <option value="browser">Browser live (Chrome/Edge)</option>
         </select>
       </div>
       <div class="field">
@@ -572,7 +576,7 @@
           <option value="hi">Hindi</option>
         </select>
       </div>
-      <p class="field-hint">Browser live works free in Chrome/Edge with no cloud API key. File upload needs Server mode.</p>
+      <p class="field-hint">Live captions show words as you speak, then clean up the transcript after you stop. File upload uses server transcription.</p>
     </div>
 
     <section id="transcriptPanel" class="panel transcript" aria-label="Transcription">
@@ -612,8 +616,27 @@
     let lastTranscript = "";
     let speechRecognition = null;
     let browserTranscriptParts = [];
+    let liveInterim = "";
+    let micStream = null;
+    let partialInFlight = false;
+    let partialQueued = false;
+    let recordedMime = "audio/webm";
+    let recognitionFailed = false;
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const LANGUAGE_TAGS = {
+      en: "en-US",
+      es: "es-ES",
+      fr: "fr-FR",
+      de: "de-DE",
+      it: "it-IT",
+      pt: "pt-BR",
+      zh: "zh-CN",
+      ja: "ja-JP",
+      ko: "ko-KR",
+      ar: "ar-SA",
+      hi: "hi-IN",
+    };
 
     function setRecordingUi(active) {
       document.body.classList.toggle("is-recording", active);
@@ -631,11 +654,8 @@
         const dot = '<span class="chip-dot" aria-hidden="true"></span>';
         if (data.serverless && !data.google_configured && !data.openai_configured) {
           backendInfo.innerHTML =
-            `${dot}Serverless — set GEMINI_API_KEY or OPENAI_API_KEY, or use Browser live`;
-          if (SpeechRecognition) {
-            modeSelect.value = "browser";
-            taskSelect.disabled = true;
-          }
+            `${dot}Serverless — set GEMINI_API_KEY or OPENAI_API_KEY`;
+          modeSelect.value = "live";
         } else if (data.backend === "google") {
           backendInfo.innerHTML = data.openai_fallback
             ? `${dot}Google Gemini · OpenAI fallback`
@@ -650,7 +670,7 @@
         }
       } catch (_) {
         backendInfo.innerHTML =
-          '<span class="chip-dot" aria-hidden="true"></span>Server unavailable — browser mode may still work';
+          '<span class="chip-dot" aria-hidden="true"></span>Server unavailable — live captions may still work';
       }
     }
 
@@ -667,6 +687,15 @@
       statusEl.className = "status" + (type ? " " + type : "");
     }
 
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
     function setOutput(text) {
       lastTranscript = text;
       outputEl.textContent = text || "No speech detected.";
@@ -674,6 +703,36 @@
       copyBtn.disabled = !text;
       downloadBtn.disabled = !text;
       markHasResult(Boolean(text));
+    }
+
+    function setLiveOutput(finalText, interimText = "") {
+      const combined = [finalText, interimText].filter(Boolean).join(" ").trim();
+      lastTranscript = combined;
+      if (!combined) {
+        outputEl.textContent = "Listening…";
+        outputEl.classList.add("empty");
+        copyBtn.disabled = true;
+        downloadBtn.disabled = true;
+        markHasResult(false);
+        return;
+      }
+      outputEl.classList.remove("empty");
+      outputEl.innerHTML =
+        `${escapeHtml(finalText)}` +
+        (interimText ? ` <span class="interim">${escapeHtml(interimText)}</span>` : "");
+      copyBtn.disabled = false;
+      downloadBtn.disabled = false;
+      markHasResult(true);
+    }
+
+    function currentLiveText() {
+      return [...browserTranscriptParts, liveInterim].filter(Boolean).join(" ").trim();
+    }
+
+    function recognitionLanguage() {
+      const selected = languageSelect.value;
+      if (!selected) return "";
+      return LANGUAGE_TAGS[selected] || selected;
     }
 
     function formatTime(seconds) {
@@ -705,11 +764,7 @@
       }
     }
 
-    async function transcribeBlob(blob, filename) {
-      setStatus("Transcribing...", "processing");
-      recordBtn.disabled = true;
-      fileInput.disabled = true;
-
+    async function postTranscribe(blob, filename) {
       const form = new FormData();
       form.append("file", blob, filename);
       form.append("task", taskSelect.value);
@@ -717,37 +772,75 @@
         form.append("language", languageSelect.value);
       }
 
+      const response = await fetch("/api/transcribe", {
+        method: "POST",
+        body: form,
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.detail || `Request failed (${response.status})`);
+      }
+
+      return response.json();
+    }
+
+    async function transcribeBlob(blob, filename, options = {}) {
+      const keepLiveText = Boolean(options.keepLiveText);
+      const liveText = currentLiveText() || lastTranscript;
+      setStatus(keepLiveText ? "Cleaning up transcript..." : "Transcribing...", "processing");
+      recordBtn.disabled = true;
+      fileInput.disabled = true;
+
       try {
-        const response = await fetch("/api/transcribe", {
-          method: "POST",
-          body: form,
-        });
-
-        if (!response.ok) {
-          const err = await response.json().catch(() => ({}));
-          throw new Error(err.detail || `Request failed (${response.status})`);
-        }
-
-        const data = await response.json();
+        const data = await postTranscribe(blob, filename);
         renderResult(data);
-        setStatus("Done", "done");
+        setStatus(keepLiveText ? "Done — transcript cleaned up" : "Done", "done");
       } catch (error) {
-        setOutput("");
-        markHasResult(false);
         const message = error.message || "Transcription failed";
-        setStatus(`Error: ${message}`, "");
-        if (message.includes("quota") || message.includes("Browser live")) {
-          if (SpeechRecognition) {
-            modeSelect.value = "browser";
-            taskSelect.disabled = true;
-            setStatus(`${message} — switched to Browser live mode.`, "");
-          }
+        if (keepLiveText && liveText) {
+          setOutput(liveText);
+          metaEl.hidden = false;
+          metaEl.innerHTML = `<span>Backend: live captions</span><span>Cleanup unavailable</span>`;
+          setStatus(`Showing live captions. Cleanup failed: ${message}`, "");
+        } else {
+          setOutput("");
+          markHasResult(false);
+          setStatus(`Error: ${message}`, "");
+          metaEl.hidden = true;
+          segmentsEl.hidden = true;
         }
-        metaEl.hidden = true;
-        segmentsEl.hidden = true;
       } finally {
         recordBtn.disabled = false;
         fileInput.disabled = false;
+      }
+    }
+
+    async function transcribePartial() {
+      if (!isRecording) return;
+      if (SpeechRecognition && !recognitionFailed) return;
+      if (partialInFlight) {
+        partialQueued = true;
+        return;
+      }
+      if (!audioChunks.length) return;
+
+      partialInFlight = true;
+      const blob = new Blob(audioChunks, { type: recordedMime });
+      try {
+        const data = await postTranscribe(blob, "recording.webm");
+        if (isRecording && data.text) {
+          setLiveOutput(data.text, "");
+          setStatus("Listening… updating live captions", "recording");
+        }
+      } catch (_) {
+        // Keep recording even if a partial server pass fails.
+      } finally {
+        partialInFlight = false;
+        if (partialQueued && isRecording) {
+          partialQueued = false;
+          transcribePartial();
+        }
       }
     }
 
@@ -779,19 +872,21 @@
       bars.forEach((bar) => { bar.style.height = "8px"; });
     }
 
-    async function startBrowserRecording() {
-      if (!SpeechRecognition) {
-        setStatus("Browser speech recognition is not supported in this browser.");
-        return;
+    function stopMicStream() {
+      if (micStream) {
+        micStream.getTracks().forEach((track) => track.stop());
+        micStream = null;
       }
+    }
 
-      browserTranscriptParts = [];
+    function startSpeechRecognition() {
+      if (!SpeechRecognition) return;
+
       speechRecognition = new SpeechRecognition();
       speechRecognition.continuous = true;
       speechRecognition.interimResults = true;
-      if (languageSelect.value) {
-        speechRecognition.lang = languageSelect.value;
-      }
+      const lang = recognitionLanguage();
+      if (lang) speechRecognition.lang = lang;
 
       speechRecognition.onresult = (event) => {
         let interim = "";
@@ -804,89 +899,117 @@
             interim = text;
           }
         }
-        const combined = [...browserTranscriptParts, interim].filter(Boolean).join(" ");
-        setOutput(combined);
+        liveInterim = interim;
+        setLiveOutput(browserTranscriptParts.join(" "), liveInterim);
       };
 
       speechRecognition.onerror = (event) => {
-        setStatus(`Browser recognition error: ${event.error}`);
+        if (event.error === "no-speech" || event.error === "aborted") return;
+        recognitionFailed = true;
+        stopSpeechRecognition();
+        setStatus("Live captions unavailable — updating from the server while you speak", "recording");
+        transcribePartial();
+      };
+
+      speechRecognition.onend = () => {
+        if (isRecording && speechRecognition) {
+          try {
+            speechRecognition.start();
+          } catch (_) {
+            // Chrome throws if start() is called while already starting.
+          }
+        }
       };
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         speechRecognition.start();
-        isRecording = true;
-        setRecordingUi(true);
-        recordBtn.textContent = "Stop recording";
-        recordBtn.className = "btn-danger";
-        setStatus("Listening in browser...", "recording");
-        startVisualizer(stream);
-        speechRecognition._micStream = stream;
-      } catch (error) {
-        setStatus(`Microphone access denied: ${error.message}`);
+      } catch (_) {
+        speechRecognition = null;
       }
     }
 
-    function stopBrowserRecording() {
-      if (speechRecognition) {
+    function stopSpeechRecognition() {
+      if (!speechRecognition) return;
+      speechRecognition.onend = null;
+      try {
         speechRecognition.stop();
-        if (speechRecognition._micStream) {
-          speechRecognition._micStream.getTracks().forEach((t) => t.stop());
-        }
-        speechRecognition = null;
-      }
-      stopVisualizer();
-      const text = browserTranscriptParts.join(" ").trim();
-      setOutput(text);
-      metaEl.hidden = false;
-      metaEl.innerHTML = `<span>Backend: browser-speech-api</span>`;
-      segmentsEl.hidden = true;
-      setStatus(text ? "Done" : "No speech detected", text ? "done" : "");
-      isRecording = false;
-      setRecordingUi(false);
-      recordBtn.textContent = "Start recording";
-      recordBtn.className = "btn-primary";
+      } catch (_) {}
+      speechRecognition = null;
     }
 
     async function startRecording() {
-      if (modeSelect.value === "browser") {
-        await startBrowserRecording();
-        return;
-      }
-
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micStream = stream;
         audioChunks = [];
-        mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+        browserTranscriptParts = [];
+        liveInterim = "";
+        partialInFlight = false;
+        partialQueued = false;
+        recognitionFailed = false;
+        metaEl.hidden = true;
+        segmentsEl.hidden = true;
+
+        recordedMime = MediaRecorder.isTypeSupported("audio/webm")
+          ? "audio/webm"
+          : (MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "");
+        mediaRecorder = recordedMime
+          ? new MediaRecorder(stream, { mimeType: recordedMime })
+          : new MediaRecorder(stream);
+        recordedMime = mediaRecorder.mimeType || recordedMime || "audio/webm";
+
+        const liveMode = modeSelect.value === "live";
         mediaRecorder.ondataavailable = (e) => {
           if (e.data.size > 0) audioChunks.push(e.data);
+          if (liveMode && (!SpeechRecognition || recognitionFailed)) transcribePartial();
         };
         mediaRecorder.onstop = async () => {
           stopVisualizer();
-          stream.getTracks().forEach((t) => t.stop());
-          const blob = new Blob(audioChunks, { type: "audio/webm" });
-          await transcribeBlob(blob, "recording.webm");
+          stopSpeechRecognition();
+          stopMicStream();
+          const blob = new Blob(audioChunks, { type: recordedMime });
+          const filename = recordedMime.includes("mp4") ? "recording.mp4" : "recording.webm";
+          if (liveMode) {
+            const liveText = currentLiveText();
+            if (liveText) setLiveOutput(browserTranscriptParts.join(" ") || liveText, "");
+            await transcribeBlob(blob, filename, { keepLiveText: true });
+          } else {
+            await transcribeBlob(blob, filename);
+          }
         };
-        mediaRecorder.start();
+
         isRecording = true;
         setRecordingUi(true);
         recordBtn.textContent = "Stop recording";
         recordBtn.className = "btn-danger";
-        setStatus("Recording...", "recording");
         startVisualizer(stream);
+
+        if (liveMode) {
+          setLiveOutput("", "");
+          mediaRecorder.start(2500);
+          if (SpeechRecognition) {
+            startSpeechRecognition();
+            setStatus("Listening… words will appear as you speak", "recording");
+          } else {
+            setStatus("Listening… live captions will update every few seconds", "recording");
+          }
+        } else {
+          mediaRecorder.start();
+          setStatus("Recording...", "recording");
+        }
       } catch (error) {
+        stopMicStream();
         setStatus(`Microphone access denied: ${error.message}`);
       }
     }
 
     function stopRecording() {
-      if (modeSelect.value === "browser") {
-        stopBrowserRecording();
-        return;
-      }
-
       if (mediaRecorder && mediaRecorder.state !== "inactive") {
         mediaRecorder.stop();
+      } else {
+        stopSpeechRecognition();
+        stopMicStream();
+        stopVisualizer();
       }
       isRecording = false;
       setRecordingUi(false);
@@ -902,21 +1025,8 @@
     fileInput.addEventListener("change", async () => {
       const file = fileInput.files[0];
       if (!file) return;
-      if (modeSelect.value === "browser") {
-        setStatus("File upload requires Server transcription mode.", "");
-        fileInput.value = "";
-        return;
-      }
       await transcribeBlob(file, file.name);
       fileInput.value = "";
-    });
-
-    modeSelect.addEventListener("change", () => {
-      if (modeSelect.value === "browser") {
-        taskSelect.disabled = true;
-      } else {
-        taskSelect.disabled = false;
-      }
     });
 
     copyBtn.addEventListener("click", async () => {

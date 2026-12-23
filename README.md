@@ -5,6 +5,7 @@ Convert speech to text locally using [OpenAI Whisper](https://github.com/openai/
 ## Features
 
 - **Web UI** — record from your microphone or upload audio files
+- **Live captions** — words appear as you speak, then the transcript is cleaned up after you stop
 - **CLI** — transcribe files from the command line
 - **Local processing** — runs entirely on your machine
 - **Auto language detection** — or specify a language

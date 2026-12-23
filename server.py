@@ -22,7 +22,7 @@ from transcribe import (
 
 STATIC_DIR = Path(__file__).parent / "static"
 MODEL_SIZE = os.environ.get("WHISPER_MODEL", "base")
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 
 agent: SpeechToTextAgent | None = None
 
@@ -178,7 +178,7 @@ async def health():
         "openai_configured": bool(os.environ.get("OPENAI_API_KEY")),
         "google_configured": bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")),
         "openai_fallback": backend == "google" and bool(os.environ.get("OPENAI_API_KEY")),
-        "features": ["browser-live", "server-transcription"],
+        "features": ["live-captions", "browser-live", "server-transcription"],
     }
 
 
