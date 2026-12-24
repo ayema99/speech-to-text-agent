@@ -22,7 +22,7 @@ from transcribe import (
 
 STATIC_DIR = Path(__file__).parent / "static"
 MODEL_SIZE = os.environ.get("WHISPER_MODEL", "base")
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.1"
 
 agent: SpeechToTextAgent | None = None
 

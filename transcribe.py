@@ -15,8 +15,7 @@ BackendName = Literal["local", "openai", "google"]
 
 logger = logging.getLogger(__name__)
 
-# Stable Flash-Lite ID: lower latency than gemini-flash-latest, with audio support.
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
 GEMINI_TIMEOUT_MS = int(os.environ.get("GEMINI_TIMEOUT_MS", "45000"))
 
 GEMINI_MIME_TYPES = {

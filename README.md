@@ -55,7 +55,7 @@ Besides the local faster-whisper backend, the agent supports two cloud backends.
 
 1. Get an API key from [Google AI Studio](https://aistudio.google.com/apikey)
 2. Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) in your environment
-3. Optionally set `GEMINI_MODEL` (default `gemini-3.5-flash-lite`; e.g. `gemini-flash-lite-latest`, `gemini-flash-latest`)
+3. Optionally set `GEMINI_MODEL` (default `gemini-flash-latest`)
 
 The Google backend returns a plain transcript. Unlike Whisper, it does **not** provide per-segment timestamps, and duration is computed locally when possible.
 
@@ -79,7 +79,7 @@ The app auto-detects Vercel and uses a cloud backend. Temp files are written to 
 | Environment variable | Purpose |
 |---------------------|---------|
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Google Gemini backend API key |
-| `GEMINI_MODEL` | Gemini model (default `gemini-3.5-flash-lite`) |
+| `GEMINI_MODEL` | Gemini model (default `gemini-flash-latest`) |
 | `GEMINI_TIMEOUT_MS` | Gemini request timeout in milliseconds (default `45000`) |
 | `OPENAI_API_KEY` | OpenAI Whisper backend API key; also used as Gemini fallback |
 | `WHISPER_MODEL` | Local backend only (`base`, `small`, etc.) |
